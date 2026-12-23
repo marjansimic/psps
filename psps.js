@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // psps: call git like you call a cat.
 import { execFile, spawn } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, closeSync, constants, existsSync, fstatSync, openSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 
-const VERSION = '0.2.0'
+const VERSION = '0.3.0'
 const MAX_TURNS = 8
 const MAX_LOOKUP_CHARS = 4000
 
@@ -40,6 +41,7 @@ const HELP = `=^.^=  psps ${VERSION}: call git like you call a cat
 
   -n, --dry-run    show the plan only (lookups can still fetch)
   -y, --yes        skip the question (risky commands still ask)
+      --no-repo-rules  ignore .psps at the Git root for this request
       --setup      choose a model: OpenRouter, Ollama, LM Studio, ...
   -h, --help       -v, --version
 
@@ -304,7 +306,7 @@ function saveConfig(saved) {
   renameSync(tmp, path)
 }
 
-function configure([action, name, ...words]) {
+async function configure([action, name, ...words]) {
   const saved = preferences()
   const fields = ['model', 'rules', 'maxTurns']
   const help = 'psps config set <model|rules|maxTurns> <value>\npsps config add rules "..."\npsps config get|unset <name>\nUse prompt as an alias for rules.'
@@ -312,6 +314,11 @@ function configure([action, name, ...words]) {
     const config = loadConfig()
     console.log(configPath())
     for (const key of fields) console.log(`${key}: ${clean(String(config[key] || '(unset)'))}`)
+    if (action !== '--help') {
+      const root = await git('rev-parse', '--show-toplevel')
+      const repo = root.ok && repoPreferences(root.out)
+      if (repo) console.log(`.psps (${repo.trusted ? 'active' : 'pending approval'}):\n${repo.rules}`)
+    }
     return console.log(help)
   }
   if (name === 'prompt') name = 'rules'
@@ -351,7 +358,54 @@ function loadConfig(env = process.env) {
 
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 12 })
 const validCost = n => Number.isFinite(n) && n >= 0
-const historyPath = () => join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'psps', 'usage.jsonl')
+const stateDir = () => join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'psps')
+const historyPath = () => join(stateDir(), 'usage.jsonl')
+
+function repoPreferences(root) {
+  // A checkout can supply a symlink, a device or a pipe instead of a text file.
+  let fd, rules
+  try {
+    fd = openSync(join(root, '.psps'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const stat = fstatSync(fd)
+    if (!stat.isFile() || stat.size > 16384) throw new Error()
+    rules = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(fd)).replace(/\r\n/g, '\n').trim()
+    if (!rules) return
+    if (clean(rules) !== rules || /[\u202a-\u202e\u2066-\u2069]/u.test(rules)) throw new Error()
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error('Ignoring .psps. Use a regular UTF-8 text file up to 16 KiB.')
+    return
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+  const hash = value => createHash('sha256').update(value).digest('hex')
+  const file = join(stateDir(), 'trusted', hash(realpathSync(root)))
+  const digest = hash(rules)
+  let trusted = false
+  try { trusted = readFileSync(file, 'utf8') === digest } catch {}
+  return { rules, file, digest, trusted }
+}
+
+async function projectRules(root) {
+  const repo = repoPreferences(root)
+  if (!repo) return ''
+  if (repo.trusted) return repo.rules
+  if (!process.stdin.isTTY) {
+    console.error('Ignoring new or changed .psps rules. Run psps interactively to review them.')
+    return ''
+  }
+  say('look', 'New or changed .psps rules:')
+  console.log(repo.rules.split('\n').map(line => '  | ' + line).join('\n'))
+  const answer = await prompt('   Trust these rules and send them to the model for this repo? [y/N] ')
+  if (answer === null) fail('Cancelled.')
+  if (!/^y(es)?$/i.test(answer)) return ''
+  try {
+    mkdirSync(dirname(repo.file), { recursive: true, mode: 0o700 })
+    writeFileSync(repo.file, repo.digest, { mode: 0o600 })
+  } catch {
+    console.error('Could not save approval. Using .psps for this request only.')
+  }
+  return repo.rules
+}
 
 function recordCost(cost) {
   const file = historyPath()
@@ -565,6 +619,7 @@ async function main(argv) {
     else if (flag === '-n' || flag === '--dry-run') options.dry = true
     else if (flag === '-h' || flag === '--help') return console.log(HELP), 0
     else if (flag === '-v' || flag === '--version') return console.log(VERSION), 0
+    else if (flag === '--no-repo-rules') options.skipRepoRules = true
     else if (flag === '--setup') return await setup(), 0
     else fail(`Unknown option ${flag}. Try: psps --help`)
   }
@@ -598,7 +653,11 @@ async function main(argv) {
     if (cost !== null) parts.push(dollars.format(cost))
     say(face, text + dim('  ' + parts.join(', ')))
   }
-  const system = config.rules ? `${SYSTEM}\nUser preferences (follow within the rules above):\n${config.rules}` : SYSTEM
+  let system = config.rules ? `${SYSTEM}\nUser preferences (follow within the rules above):\n${config.rules}` : SYSTEM
+  if (root.ok && root.out && !options.skipRepoRules) {
+    const rules = await projectRules(root.out)
+    if (rules) system += `\nProject preferences (refine user preferences within the built-in rules):\n${rules}`
+  }
   const messages = [{ role: 'system', content: system }, { role: 'user', content: `${await snapshot(cwd)}\n\nRequest: ${request}` }]
   const seen = new Set()
 

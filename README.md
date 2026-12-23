@@ -111,7 +111,6 @@ psps config unset rules
 
 To start a Git request with a reserved word, use `psps -- config ...` or `psps -- stats ...`.
 
-
 `psps --setup` saves your settings in `~/.config/psps/config.json` or under `$XDG_CONFIG_HOME/psps` if set. Here’s an example for Ollama.
 
 ```json
@@ -124,6 +123,25 @@ To start a Git request with a reserved word, use `psps -- config ...` or `psps -
 
 `extra` is added to every request as is. `key` holds an API key if you need one.
 `PSPS_URL`, `PSPS_MODEL` and `PSPS_KEY` override the file.
+
+### Per-repository rules
+
+Create a plain UTF-8 file named `.psps` at the Git root. For example, a project that uses ticket numbers might have these two lines.
+
+```text
+Start commit subjects with the ticket number from the branch name.
+Use the packages/ directory when looking for workspace changes.
+```
+
+psps reads the root file even from subdirectories. It appends the project instructions after your global rules. They can refine your preferences for this project. They cannot change the provider, API key, turn limit or Git confirmation checks.
+
+On first use and after edits, psps previews the rules and asks for approval before including them in the prompt. Approval stays on this machine and applies to this checkout and file contents. Declining continues with your global settings. Noninteractive runs skip unapproved rules, even with `-y`.
+
+- Run `psps config` to see the global rules and the project's approval status.
+- Run `psps --no-repo-rules commit my changes` to skip project instructions once.
+- Commit `.psps` to share rules, or add `/.psps` to `.git/info/exclude` to keep an untracked file local.
+
+Keep secrets out of the file. Approved text goes to your model. Use a regular file up to 16 KiB. Symlinks are ignored.
 
 ## Contributing
 

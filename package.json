@@ -1,6 +1,6 @@
 {
   "name": "psps",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Call git like you call a cat. A tiny natural language git CLI for OpenRouter, Ollama and any OpenAI-compatible model.",
   "author": "Marjan Simić (https://github.com/marjansimic)",
   "repository": "github:marjansimic/psps",

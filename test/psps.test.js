@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -373,4 +373,54 @@ test('config keeps credentials private and appends preferences to the system pro
   assert.match(requests[0].messages[0].content, /Git only[\s\S]*Use English\.\nKeep it short\./)
   await config('unset', 'rules')
   assert.equal((await config('get', 'rules')).output.trim(), '')
+})
+
+test('root .psps extends global rules after approval, including from subdirectories', async () => {
+  const r = repo()
+  const nested = join(r.dir, 'sub')
+  mkdirSync(nested)
+  writeFileSync(join(nested, '.psps'), 'Wrong file')
+  const file = join(r.dir, '.psps')
+  writeFileSync(file, 'Include ticket IDs.\r\nUse short subjects.\r\n')
+  const settings = { XDG_CONFIG_HOME: join(HOME, 'repo-config'), XDG_STATE_HOME: join(HOME, 'repo-state') }
+  await psps(nested, ['config', 'set', 'rules', 'Use English.'], [], settings)
+  const run = (args, typed) => psps(nested, args, ['# ok'], settings, typed)
+  const system = result => result.requests[0].messages[0].content
+  const list = await run(['config'])
+  assert.match(list.output, /pending approval/)
+  assert.equal(list.requests.length, 0)
+  assert.doesNotMatch(system(await run(['-y', 'hi'])), /Include ticket IDs/)
+  const approved = await run(['hi'], [['Trust these rules', 'y\r']])
+  assert.match(system(approved), /Git only[\s\S]*Use English\.[\s\S]*Include ticket IDs\.\nUse short subjects\.$/)
+  assert.doesNotMatch(system(approved), /Wrong file/)
+  assert.match((await run(['config'])).output, /\.psps \(active\)/)
+  assert.equal(system(await run(['hi'])), system(approved))
+  assert.doesNotMatch(system(await run(['--no-repo-rules', 'hi'])), /Include ticket IDs/)
+  const other = repo()
+  writeFileSync(join(other.dir, '.psps'), readFileSync(file))
+  assert.doesNotMatch(system(await psps(other.dir, ['hi'], ['# ok'], settings)), /Include ticket IDs/)
+  writeFileSync(file, 'Changed instructions')
+  const declined = await run(['hi'], [['Trust these rules', 'n\r']])
+  assert.match(system(declined), /Use English\./)
+  assert.doesNotMatch(system(declined), /Changed instructions|Include ticket IDs/)
+  assert.doesNotMatch(system(await run(['hi'])), /Changed instructions/)
+})
+
+test('ignores .psps outside Git, symlinks, oversized files and terminal control codes', async () => {
+  const outside = mkdtempSync(join(HOME, 'outside-'))
+  const external = join(outside, '.psps')
+  writeFileSync(external, 'private text')
+  const r = repo()
+  const file = join(r.dir, '.psps')
+  symlinkSync(external, file)
+  const inspect = async dir => (await psps(dir, ['config'])).output
+  assert.doesNotMatch(await inspect(outside), /private text/)
+  assert.match(await inspect(r.dir), /Ignoring \.psps/)
+  rmSync(file)
+  for (const data of ['a'.repeat(16385), 'abc\x1b[2J']) {
+    writeFileSync(file, data)
+    assert.match(await inspect(r.dir), /Ignoring \.psps/)
+  }
+  writeFileSync(file, '  \n')
+  assert.doesNotMatch(await inspect(r.dir), /pending approval|Ignoring \.psps/)
 })
