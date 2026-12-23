@@ -45,6 +45,8 @@ psps --setup
 
 Setup asks which model to use. With `OPENROUTER_API_KEY` set and no other configuration, you can skip setup. The default model is `anthropic/claude-haiku-5.5`.
 
+After each request, psps shows the call and token counts. When every call includes a cost, you also get the total in USD, for example `2 calls, 1507 tokens, $0.00018`.
+
 ## Things to say
 
 ```sh

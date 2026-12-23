@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 
-const VERSION = '0.1.0'
+const VERSION = '0.1.1'
 const MAX_TURNS = 8
 const MAX_LOOKUP_CHARS = 4000
 
@@ -325,6 +325,9 @@ async function ask(config, messages, usage) {
   if (!response.ok || problem) fail(`${config.model} said no (${response.status}): ${clean(problem ?? body).slice(0, 300)}`)
   usage.calls++
   usage.tokens += data.usage?.total_tokens ?? 0
+  // Never display a partial sum if a provider omits the charge on any turn.
+  const cost = data.usage?.cost
+  usage.cost = usage.cost !== null && Number.isFinite(cost) && cost >= 0 ? usage.cost + cost : null
   const choice = data.choices?.[0]
   const text = (choice?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
   if (!text) fail(choice?.finish_reason === 'length' ? 'The model ran out of tokens while thinking. Raise "max_tokens" in the config.' : 'The model sent an empty reply.')
@@ -468,8 +471,16 @@ async function main(argv) {
     config = loadConfig()
   }
 
-  const usage = { calls: 0, tokens: 0 }
-  const done = (face, text) => say(face, `${text}${dim(`  ${usage.calls} call${usage.calls === 1 ? '' : 's'}${usage.tokens ? `, ${usage.tokens} tokens` : ''}`)}`)
+  const usage = { calls: 0, tokens: 0, cost: 0 }
+  const done = (face, text) => {
+    const { calls, tokens, cost } = usage
+    const parts = [`${calls} call${calls === 1 ? '' : 's'}`]
+    if (tokens) parts.push(`${tokens} tokens`)
+    if (cost !== null) parts.push(cost.toLocaleString('en-US', {
+      style: 'currency', currency: 'USD', maximumFractionDigits: 12,
+    }))
+    say(face, text + dim('  ' + parts.join(', ')))
+  }
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${await snapshot(cwd)}\n\nRequest: ${request}` }]
   const seen = new Set()
 

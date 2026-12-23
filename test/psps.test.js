@@ -46,8 +46,9 @@ async function psps(dir, args, replies = [], extraEnv = {}, typed = null) {
     req.on('data', c => { body += c }).on('end', () => {
       requests.push({ ...JSON.parse(body), headers: req.headers })
       const next = replies.shift()
-      const content = typeof next === 'function' ? next(requests.at(-1)) : next
-      res.end(JSON.stringify({ choices: [{ message: { content } }], usage: { total_tokens: 100 } }))
+      const reply = typeof next === 'function' ? next(requests.at(-1)) : next
+      const { content, cost } = typeof reply === 'string' ? { content: reply } : reply ?? {}
+      res.end(JSON.stringify({ choices: [{ message: { content } }], usage: { total_tokens: 100, cost } }))
     })
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -131,6 +132,21 @@ test('cherry-picks a change found by lookup', async () => {
   assert.equal(r.read('login'), 'fixed')
   assert.match(requests[0].messages[1].content, /on: main[\s\S]*branches: .*auth[\s\S]*Request: cherry pick the login fix/)
   assert.match(output, /2 calls, 200 tokens/)
+})
+
+test('shows the total charge only when every call reports a cost', async () => {
+  const r = repo()
+  const lookup = { content: '? git status', cost: 0.0001001 }
+  const answer = { content: '# Clean.', cost: 0.00008 }
+  const run = async (...replies) => {
+    const { code, output } = await psps(r.dir, ['status'], replies)
+    assert.equal(code, 0, output)
+    return output
+  }
+  assert.match(await run(lookup, answer), /2 calls, 200 tokens, \$0\.0001801\s*$/)
+  assert.match(await run({ ...answer, cost: 0 }), /1 call, 100 tokens, \$0\.00\s*$/)
+  assert.match(await run(lookup.content, answer), /200 tokens\s*$/)
+  assert.match(await run(lookup, { ...answer, cost: null }), /200 tokens\s*$/)
 })
 
 test('checks out the latest release after fetching new tags', async () => {
