@@ -7,6 +7,7 @@ Say what you want, look at the plan, press Enter.</p>
 
 <p align="center">
   <a href="https://github.com/marjansimic/psps/actions/workflows/test.yml"><img src="https://github.com/marjansimic/psps/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests on main"></a>
+  <a href="https://github.com/marjansimic/psps/releases/latest"><img src="https://img.shields.io/github/v/release/marjansimic/psps?label=release" alt="Latest release"></a>
 </p>
 
 One file, no dependencies. Works with OpenRouter, Ollama, LM Studio and anything else that speaks the OpenAI chat API.
