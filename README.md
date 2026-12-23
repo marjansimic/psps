@@ -13,7 +13,7 @@ Say what you want, look at the plan, press Enter.</p>
 $ psps cherry pick the login fix from the auth branch
 =o.o=  git log --all --oneline -i --grep=login -10
 =^.^=  Applies "fix: login redirect loop" from origin/feature/auth onto main.
-   git cherry-pick 8eb807d
+       git cherry-pick 8eb807d
 =^.^=  pounce? [Y/n, or say what to change]
 ```
 

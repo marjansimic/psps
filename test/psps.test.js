@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { calendar, isLookup, parse, risk, show, spending, split } from '../psps.js'
+import { calendar, isLookup, parse, risk, show, spending, split, wrap } from '../psps.js'
 
 const CLI = fileURLToPath(new URL('../psps.js', import.meta.url))
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'psps-')))
@@ -433,8 +433,8 @@ test('calendar aligns local days across year boundaries and omits future days', 
   ], now, 11)
   assert.equal(weeks, 4)
   assert.equal(count, 4)
-  const rows = graph.split('\n').map(line => line.replace(/\x1b\[[0-9;]*m/g, '').slice(6))
-  assert.deepEqual(rows.slice(1, 8), ['···░', '····', '···░', '···░', '···', '···', '···'])
+  const rows = graph.split('\n').map(line => line.replace(/\x1b\[[0-9;]*m/g, '').slice(7))
+  assert.deepEqual(rows.slice(0, 7), ['···░', '····', '···░', '···░', '···', '···', '···'])
 })
 
 test('stats filters commits by project, Git identity, email, name and GitHub login', async () => {
@@ -460,4 +460,57 @@ test('stats filters commits by project, Git identity, email, name and GitHub log
   }
   assert.match(await run('--author', 'Cat.*'), /0 commits/)
   assert.equal((await psps(r.dir, ['stats', '--all', '--author', 'cat'])).code, 1)
+})
+
+test('wrapping preserves explicit lines, combining marks and wide characters', () => {
+  assert.deepEqual(wrap('first line\nnext line', 10), ['first line', 'next line'])
+  assert.deepEqual(wrap('a bc def ghi', 5), ['a bc', 'def', 'ghi'])
+  assert.deepEqual(wrap('猫猫猫', 4), ['猫猫', '猫'])
+  assert.deepEqual(wrap('cafe\u0301👩‍💻', 4), ['cafe\u0301', '👩‍💻'])
+})
+
+test('replies, plans and usage share one text column', async () => {
+  const r = repo()
+  const { output, code } = await psps(r.dir, ['-n', 'make a branch'], [
+    '? git status', '# First line\n# Second line\n$ git switch -c example',
+  ])
+  assert.equal(code, 0, output)
+  assert.deepEqual(output.trimEnd().split('\n'), [
+    '=o.o=  git status',
+    '=^.^=  First line',
+    '       Second line',
+    '       git switch -c example',
+    '=^.^=  just looking, skipped the plan.',
+    '       2 calls, 200 tokens',
+  ])
+})
+
+test('calendar labels and legend fit narrow and wide terminals', () => {
+  for (const width of [24, 26, 38, 40, 60, 80]) {
+    const { graph } = calendar([], new Date(2026, 11, 23), width)
+    const rows = graph.replace(/\x1b\[[0-9;]*m/g, '').split('\n')
+    assert.ok(rows.every(row => row.length <= width), graph)
+    assert.ok(rows.includes('  Mon  ' + '·'.repeat(Math.min(53, width - 7))))
+  }
+})
+
+test('spending aligns decimal points and stacks on narrow terminals', async () => {
+  const state = mkdtempSync(join(HOME, 'table-'))
+  mkdirSync(join(state, 'psps'))
+  writeFileSync(join(state, 'psps/usage.jsonl'), [
+    { time: Date.now(), cost: 0.000123 },
+    { time: 1, cost: 15 },
+  ].map(row => JSON.stringify(row)).join('\n'))
+  for (const width of [32, 80]) {
+    const { output, code } = await psps(HOME, ['stats', '--local'], [], {
+      XDG_STATE_HOME: state, NODE_OPTIONS: `--import=data:text/javascript,process.stdout.columns=${width}`,
+    })
+    assert.equal(code, 0, output)
+    const lines = output.split('\n')
+    assert.ok(lines.every(line => line.length <= width), output)
+    const amounts = lines.filter(line => line.includes('$'))
+    assert.equal(amounts.length, 3)
+    assert.equal(new Set(amounts.map(line => line.indexOf('.'))).size, 1)
+    assert.match(amounts[2], /\$15\.000123$/)
+  }
 })
