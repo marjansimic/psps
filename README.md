@@ -5,6 +5,10 @@
 <p align="center"><b>Call git like you call a cat.</b><br>
 Say what you want, look at the plan, press Enter.</p>
 
+<p align="center">
+  <a href="https://github.com/marjansimic/psps/actions/workflows/test.yml"><img src="https://github.com/marjansimic/psps/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests on main"></a>
+</p>
+
 ```console
 $ psps cherry pick the login fix from the auth branch
 =o.o=  git log --all --oneline -i --grep=login -10
