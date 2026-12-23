@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 
-const VERSION = '0.5.0'
+const VERSION = '0.5.1'
 const MAX_TURNS = 8
 const MAX_LOOKUP_CHARS = 4000
 
@@ -188,43 +188,48 @@ export const show = args => clean(['git', ...args]
 
 // ── what may run, and how carefully ──────────────────────────────────────────
 
-const READERS = new Set(['status', 'log', 'show', 'diff', 'blame', 'shortlog', 'describe', 'rev-parse', 'rev-list',
-  'merge-base', 'ls-files', 'ls-tree', 'grep', 'name-rev', 'cherry', 'for-each-ref', 'show-ref'])
-
-// Options (git accepts unique prefixes of them) that write files, start programs or read
-// untracked files, and paths outside the repository.
-const SNEAKY = new RegExp([
-  /^--(o(?!neline$|nly-|thers$|r$)|ex(?!clude=)|no-i|no-ex|con(?!tains)|untr(?!acked-files))/,
-  /(^|=|^-\w+)[/~]/, /^[A-Za-z]:[\\/]/, /(^|\/)\.\.(\/|$)/,
-].map(r => r.source).join('|'))
-
+// Only exact, reviewed options may run without confirmation. Git also accepts
+// abbreviated long options, so rejecting known dangerous spellings isn't enough.
+const HISTORY = /^(?:-\d+|-[ip]|-n\d*|--(?:oneline|all|branches|tags|remotes|graph|decorate|no-decorate|reverse|first-parent|merges|no-merges|follow|regexp-ignore-case|fixed-strings|no-patch|patch|stat|shortstat|name-only|name-status|summary|abbrev-commit|left-right|cherry-pick|count|parents|boundary)|--(?:grep|author|committer|since|until|after|before|date|format|pretty|max-count|skip)=.+)$/
+const DIFF = /^(?:-[wpb]|-U\d+|--(?:stat|shortstat|numstat|summary|name-only|name-status|check|cached|staged|patch|no-patch|no-color|compact-summary|ignore-all-space|ignore-space-change|ignore-space-at-eol)|--(?:diff-filter|unified)=.+)$/
 const LISTING = {
-  branch: /^(-a|-r|-v|-vv|-l|--(all|remotes|list|show-current|contains|no-contains|merged|no-merged|points-at)|--(contains|no-contains|merged|no-merged|points-at|sort|format)=.*)$/,
-  tag: /^(-l|-n\d*|--(list|contains|no-contains|merged|no-merged|points-at)|--(contains|no-contains|merged|no-merged|points-at|sort|format)=.*)$/,
+  status: /^(-s|-b|-sb|-bs|-uno|-uall|--(short|branch|porcelain(?:=v[12])?|untracked-files(?:=no|=all|=normal)?|ignored|show-stash))$/,
+  log: HISTORY, show: HISTORY, 'rev-list': HISTORY, diff: DIFF,
+  grep: /^(-[inlIFwE]+|-e|-A\d+|-B\d+|-C\d+|--(cached|fixed-strings|ignore-case|line-number|files-with-matches))$/,
+  blame: /^(-[wse]|-L[0-9,]+|--(line-porcelain|porcelain|show-email))$/,
+  shortlog: /^(-[sne]+|--(all|summary|numbered|email))$/,
+  describe: /^(--(tags|always|long|all|contains|exact-match)|--(abbrev|match)=.+)$/,
+  'rev-parse': /^--(short(?:=\d+)?|verify|abbrev-ref|symbolic-full-name|show-toplevel|is-inside-work-tree|git-dir)$/,
+  'merge-base': /^--(all|is-ancestor|fork-point|octopus)$/,
+  'ls-files': /^(-[somcdt]+|--(others|cached|deleted|modified|stage|unmerged|exclude-standard|ignored))$/,
+  'ls-tree': /^(-[rlt]+|--(name-only|name-status|full-tree|long))$/,
+  'name-rev': /^--(name-only|tags|always)$/,
+  cherry: /^-v$/,
+  'for-each-ref': /^(--(sort|format|count|contains|merged|no-merged|points-at)=.+|--(merged|no-merged))$/,
+  'show-ref': /^--(heads|branches|tags|verify|head|dereference|hash)$/,
+  branch: /^(-a|-r|-v|-vv|-l|--(all|remotes|list|show-current|contains|no-contains|merged|no-merged|points-at)|--(contains|no-contains|merged|no-merged|points-at|sort|format)=.+)$/,
+  tag: /^(-l|-n\d*|--(list|contains|no-contains|merged|no-merged|points-at)|--(contains|no-contains|merged|no-merged|points-at|sort|format)=.+)$/,
 }
 
-/** True only if the command provably reads. These run without asking. */
 export function isLookup([cmd, ...args], remotes = []) {
-  if (args.some(a => SNEAKY.test(a))) return false
-  if (cmd === 'grep') return !args.some(a => /^-\w*O/.test(a))
-  if (READERS.has(cmd)) return true
+  if (args.some(a => /[\x00-\x1f\x7f]|^(?:[~/\\]|[A-Za-z]:)|(?:^|[/\\])\.\.(?:[/\\]|$)/.test(a))) return false
   const names = args.filter(a => !a.startsWith('-')), flags = args.filter(a => a.startsWith('-'))
+  const allowed = pattern => flags.every(f => f === '--' || pattern.test(f))
   switch (cmd) {
     case 'branch':
     case 'tag':
       return flags.every(f => LISTING[cmd].test(f)) &&
         (!names.length || flags.some(f => /^(-l|--(list|contains|no-contains|merged|no-merged|points-at))/.test(f)))
-    case 'reflog': return (!args.length || /^(show$|HEAD|-)/.test(args[0])) && !args.some(a => /^(expire|delete|drop|write)$/.test(a))
-    case 'stash': return args[0] === 'list' || args[0] === 'show'
-    case 'worktree': return args[0] === 'list'
-    case 'remote': return !args.length || (args.length === 1 && args[0] === '-v') || (args[0] === 'get-url' && args.length === 2)
-    case 'config': return args.length === 2 && args[0] === '--get' && /^(user\.(name|email)|pull\.rebase|branch\..+)$/.test(args[1])
-    // Fetching only moves remote-tracking refs, as long as it is a known remote and no refspec writes elsewhere.
+    case 'reflog': return (!args.length || /^(show$|HEAD|-)/.test(args[0])) && allowed(HISTORY)
+    case 'stash': return (args[0] === 'list' && allowed(HISTORY)) || (args[0] === 'show' && allowed(DIFF))
+    case 'worktree': return args.length === 1 && args[0] === 'list'
+    case 'remote': return !args.length || (args.length === 1 && args[0] === '-v') || (args[0] === 'get-url' && args.length === 2 && !flags.length)
+    case 'config': return args.length === 2 && args[0] === '--get' && /^(user\.(name|email)|pull\.rebase|branch\..+\.(remote|merge))$/.test(args[1])
     case 'fetch':
     case 'ls-remote':
       return flags.every(f => (cmd === 'fetch' ? /^(--all|--tags|-t|--quiet|-q)$/ : /^(--tags|-t|--heads|-h|--branches|-b|--refs|--sort=.*)$/).test(f)) &&
         (!names.length || remotes.includes(names[0])) && !names.some(n => /[:+]/.test(n))
-    default: return false
+    default: return Object.hasOwn(LISTING, cmd) && allowed(LISTING[cmd])
   }
 }
 

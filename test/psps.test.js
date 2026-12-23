@@ -89,15 +89,17 @@ test('show output can be pasted into a shell and carries no escape sequences', (
   assert.equal(show(['switch', '\x1b[2Jmain']), `git switch 'main'`)
 })
 
-test('only provably read-only commands count as lookups', () => {
+test('only reviewed command options count as lookups', () => {
   const yes = ['status', 'log --oneline -5 main..dev', 'show HEAD~2', 'diff --staged', 'branch', 'branch -a --sort=-committerdate',
     'branch --contains abc', 'tag', 'tag -l v1*', 'tag --sort=-v:refname', 'stash list', 'remote -v', 'reflog -5', 'config --get user.name',
-    'fetch origin', 'fetch --tags', 'fetch origin main', 'ls-remote --tags origin', 'ls-files --others', 'grep -n foo']
+    'fetch origin', 'fetch --tags', 'fetch origin main', 'ls-remote --tags origin', 'ls-files --others', 'grep -n foo',
+    'log --all --oneline -i --grep=login -10', 'rev-list --count HEAD', 'diff --name-status HEAD~1 HEAD', 'status -sb']
   const no = ['branch new', 'branch -D x', 'branch --sort x new', 'tag v1', 'tag -d v1', 'stash', 'stash pop', 'reflog expire --all', 'remote add x y',
     'remote -v update', 'config user.name x', 'config --list', 'config --get http.extraheader', 'log --output=x', 'log --outpu=x', 'diff --no-index a .env',
     'diff /etc/passwd /dev/null', 'show ../../x', 'grep -Ovim x', 'grep -nOvim x', 'grep --open=vim x', 'grep --no-index x', 'grep -f/etc/passwd x',
     'blame --contents .env a', 'fetch https://evil.example/x', 'fetch evil', 'fetch origin main:main', 'fetch origin +main', 'fetch --prune', 'fetch -f',
-    'fetch --upload-pack=x origin', 'ls-remote ext::sh', 'ls-remote ../x', 'commit', 'push', 'gc', 'made-up']
+    'fetch --upload-pack=x origin', 'log --unknown-option', 'stash show --output=result', 'reflog --output=result',
+    'grep -f patterns', 'show --textconv HEAD', 'diff --ext-diff', 'worktree list --unexpected', 'constructor', 'ls-remote ext::sh', 'ls-remote ../x', 'commit', 'push', 'gc', 'made-up']
   for (const c of yes) assert.equal(isLookup(split(c), ['origin']), true, c)
   for (const c of no) assert.equal(isLookup(split(c), ['origin']), false, c)
 })
