@@ -82,7 +82,35 @@ The first request includes your prompt, branch, tag and remote names, changed fi
 
 psps strips credentials from common remote URL formats. File contents and commit messages can still contain secrets. Use a local model if your code needs to stay on your machine.
 
+## Spending
+
+```sh
+psps stats          # today, this month and all time in USD
+psps stats --local  # offline, just this machine
+```
+
+Local totals cover all repositories since you started using psps 0.2.0. They use your local calendar and include each priced model call, even if you decline a plan. Calls without a price are counted separately. The log contains only timestamps and costs in `~/.local/state/psps/usage.jsonl` (or under `$XDG_STATE_HOME`).
+
+With OpenRouter, `psps stats` also asks the provider for totals across **all apps using the current key**, including earlier usage. Those figures can lag and overlap with local spending. Don't add the two together. Neither command calls a model.
+
 ## Configuration
+
+```sh
+psps config
+psps config set rules "Write commit subjects in the imperative."
+psps config add rules "Use the ticket number from the branch when available."
+psps config get rules
+psps config set maxTurns 5
+psps config set model anthropic/claude-haiku-5.5
+psps config unset rules
+```
+
+`set` replaces a preference, `add rules` appends a line, and `unset` removes the saved value. You can use `prompt` as an alias for `rules`. These instructions go to the model on every request across all repositories. Keep secrets out of them. They supplement the built-in prompt and leave Git confirmation checks in place.
+
+`maxTurns` caps model calls per request, including lookups and corrections. It defaults to 8 and accepts 1 through 50. To change provider or API key, run `psps --setup`. It keeps your rules and turn limit.
+
+To start a Git request with a reserved word, use `psps -- config ...` or `psps -- stats ...`.
+
 
 `psps --setup` saves your settings in `~/.config/psps/config.json` or under `$XDG_CONFIG_HOME/psps` if set. Here’s an example for Ollama.
 

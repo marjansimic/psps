@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { isLookup, parse, risk, show, split } from '../psps.js'
+import { isLookup, parse, risk, show, spending, split } from '../psps.js'
 
 const CLI = fileURLToPath(new URL('../psps.js', import.meta.url))
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'psps-')))
@@ -306,11 +306,71 @@ test('first run walks through setup, hides the key and saves it privately', asyn
   const r = repo()
   r.commit('a', '1', 'one')
   const XDG_CONFIG_HOME = join(HOME, 'fresh')
+  await psps(r.dir, ['config', 'set', 'rules', 'Use English.'], [], { XDG_CONFIG_HOME })
   const { code, output, requests } = await psps(r.dir, ['hi'], ['# hello'], { XDG_CONFIG_HOME, PSPS_URL: '', PSPS_MODEL: '' },
     [['[1]', '4\r'], ['base URL', 'URL/\r'], ['hidden', 'sk-secret\r'], ['model [tiny-cat]', '\r']])
   assert.equal(code, 0, output)
   assert.doesNotMatch(output, /sk-secret/)
   assert.equal(requests[0].headers.authorization, 'Bearer sk-secret')
   assert.equal(requests[0].model, 'tiny-cat')
+  assert.match(requests[0].messages[0].content, /Use English\./)
   assert.equal(statSync(join(XDG_CONFIG_HOME, 'psps/config.json')).mode & 0o777, 0o600)
+})
+
+test('spending uses local midnight and the first of the month', () => {
+  const now = new Date(2026, 0, 3, 10)
+  const entry = (day, cost) => JSON.stringify({ time: new Date(2026, 0, day).getTime(), cost })
+  assert.deepEqual(spending([
+    entry(0, 4), entry(1, 2), entry(3, 1), entry(3, 0), entry(2, null), 'broken', entry(4, 9),
+  ], now), { totals: [1, 3, 7], calls: 5, unknown: 1, invalid: 2 })
+})
+
+test('stats tracks individual calls across repos without recording prompts or sending requests', async () => {
+  const dir = repo().dir
+  const state = { XDG_STATE_HOME: join(HOME, 'history') }
+  const stats = () => psps(HOME, ['stats', '--local'], [], state)
+  assert.match((await stats()).output, /No calls recorded/)
+  await psps(dir, ['private request'], [
+    { content: '? git status', cost: 0.0001 }, { content: '# done', cost: 0.00002 },
+  ], state)
+  await psps(repo().dir, ['hi'], ['# hello'], state)
+  const file = join(state.XDG_STATE_HOME, 'psps/usage.jsonl')
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  const records = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(records.map(row => row.cost), [0.0001, 0.00002, null])
+  for (const row of records) assert.deepEqual(Object.keys(row), ['time', 'cost'])
+  const { code, output, requests } = await stats()
+  assert.equal(code, 0, output)
+  assert.equal(requests.length, 0)
+  assert.match(output, /Today +\$0\.00012\s+This month +\$0\.00012\s+Total +\$0\.00012/)
+  assert.match(output, /omitted pricing: 1/)
+})
+
+test('config keeps credentials private and appends preferences to the system prompt', async () => {
+  const dir = repo().dir
+  const settings = { XDG_CONFIG_HOME: join(HOME, 'custom') }
+  const file = join(settings.XDG_CONFIG_HOME, 'psps/config.json')
+  mkdirSync(join(settings.XDG_CONFIG_HOME, 'psps'), { recursive: true })
+  writeFileSync(file, JSON.stringify({ key: 'secret-key', extra: { temperature: 0 } }))
+  const config = (...args) => psps(dir, ['config', ...args], [], { ...settings, PSPS_MODEL: '' })
+  await config('set', 'prompt', 'Use English.')
+  await config('add', 'rules', 'Keep it short.')
+  await config('set', 'model', 'test-model')
+  await config('set', 'maxTurns', '1')
+  assert.equal((await config('set', 'maxTurns', '0')).code, 1)
+  assert.equal((await config('get', 'key')).code, 1)
+  const list = await config()
+  assert.doesNotMatch(list.output, /secret-key/)
+  assert.match(list.output, /test-model/)
+  assert.equal(list.requests.length, 0)
+  const saved = JSON.parse(readFileSync(file))
+  assert.equal(saved.key, 'secret-key')
+  assert.equal(saved.extra.temperature, 0)
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  const { requests, code } = await psps(dir, ['hi'], ['? git status', '# hi'], settings)
+  assert.equal(code, 1)
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].messages[0].content, /Git only[\s\S]*Use English\.\nKeep it short\./)
+  await config('unset', 'rules')
+  assert.equal((await config('get', 'rules')).output.trim(), '')
 })

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // psps: call git like you call a cat.
 import { execFile, spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 
-const VERSION = '0.1.1'
+const VERSION = '0.2.0'
 const MAX_TURNS = 8
 const MAX_LOOKUP_CHARS = 4000
 
@@ -33,6 +33,9 @@ const HELP = `=^.^=  psps ${VERSION}: call git like you call a cat
   psps pull the latest release
   psps undo my last commit but keep the changes
   psps                       ask me interactively (no shell quoting)
+  psps stats [--local]       spending today, this month and in total
+  psps config                show preferences and how to change them
+  psps config add rules "Use short commit subjects"
   psps continue | abort      after a conflict, without using the model
 
   -n, --dry-run    show the plan only (lookups can still fetch)
@@ -284,25 +287,140 @@ function configPath() {
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'psps', 'config.json')
 }
 
-function loadConfig(env = process.env) {
-  let saved = {}
-  if (existsSync(configPath())) {
-    try {
-      saved = JSON.parse(readFileSync(configPath(), 'utf8'))
-    } catch {
-      fail(`${configPath()} is not valid JSON. Fix it, or run: psps --setup`)
-    }
+function preferences() {
+  if (!existsSync(configPath())) return {}
+  try {
+    const saved = JSON.parse(readFileSync(configPath(), 'utf8'))
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved
+  } catch {}
+  fail(`Cannot read ${configPath()}. Check permissions and JSON syntax.`)
+}
+
+function saveConfig(saved) {
+  const path = configPath()
+  const tmp = `${path}.${process.pid}.tmp`
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  writeFileSync(tmp, JSON.stringify(saved, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+  renameSync(tmp, path)
+}
+
+function configure([action, name, ...words]) {
+  const saved = preferences()
+  const fields = ['model', 'rules', 'maxTurns']
+  const help = 'psps config set <model|rules|maxTurns> <value>\npsps config add rules "..."\npsps config get|unset <name>\nUse prompt as an alias for rules.'
+  if (!action || action === 'list' || action === '--help') {
+    const config = loadConfig()
+    console.log(configPath())
+    for (const key of fields) console.log(`${key}: ${clean(String(config[key] || '(unset)'))}`)
+    return console.log(help)
   }
-  if (!saved.url && !env.PSPS_URL && env.OPENROUTER_API_KEY) saved = PROVIDERS[0]
-  const url = (env.PSPS_URL || saved.url || '').replace(/\/+$/, '')
+  if (name === 'prompt') name = 'rules'
+  if (!fields.includes(name)) fail(help)
+  const value = words.join(' ').trim()
+  if (action === 'get' && !words.length) return console.log(clean(String(loadConfig()[name] ?? '')))
+  if (action === 'unset' && !words.length) delete saved[name]
+  else if (action === 'add' && name === 'rules' && value) saved.rules = [saved.rules, value].filter(Boolean).join('\n')
+  else if (action === 'set' && value) {
+    if (name === 'maxTurns' && !validTurns(Number(value))) fail('maxTurns must be an integer from 1 to 50.')
+    saved[name] = name === 'maxTurns' ? Number(value) : value
+  } else fail(help)
+  saveConfig(saved)
+  say('happy', `updated ${name}`)
+}
+
+const validTurns = n => Number.isInteger(n) && n >= 1 && n <= 50
+
+function loadConfig(env = process.env) {
+  const saved = preferences()
+  const fallback = !saved.url && !env.PSPS_URL && env.OPENROUTER_API_KEY ? PROVIDERS[0].url : ''
+  if (saved.maxTurns !== undefined && !validTurns(saved.maxTurns)) fail('Invalid maxTurns. Run psps config unset maxTurns.')
+  if (saved.rules !== undefined && typeof saved.rules !== 'string') fail('rules must be a string.')
+  const url = (env.PSPS_URL || saved.url || fallback).replace(/\/+$/, '')
   const provider = PROVIDERS.find(p => p.url === url)
   const sameHost = url === saved.url?.replace(/\/+$/, '')
   return {
     url,
-    model: env.PSPS_MODEL || (sameHost && saved.model) || provider?.model,
+    rules: saved.rules || '',
+    maxTurns: saved.maxTurns ?? MAX_TURNS,
+    model: env.PSPS_MODEL || ((sameHost || !saved.url) && saved.model) || provider?.model,
     // A saved key only ever goes to the address it was saved for.
     key: env.PSPS_KEY || (sameHost && saved.key) || (provider?.env && env[provider.env]),
     extra: (sameHost && saved.extra) || provider?.extra,
+  }
+}
+
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 12 })
+const validCost = n => Number.isFinite(n) && n >= 0
+const historyPath = () => join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'psps', 'usage.jsonl')
+
+function recordCost(cost) {
+  const file = historyPath()
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+    const entry = { time: Date.now(), cost: validCost(cost) ? cost : null }
+    appendFileSync(file, JSON.stringify(entry) + '\n', { mode: 0o600 })
+  } catch {
+    console.error(`Could not record spending in ${file}.`)
+  }
+}
+
+export function spending(lines, now = new Date()) {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const month = new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+  const totals = [0, 0, 0]
+  let unknown = 0, invalid = 0, calls = 0
+  for (const line of lines) {
+    if (!line.trim()) continue
+    let row
+    try { row = JSON.parse(line) } catch {}
+    if (!Number.isFinite(row?.time) || row.time > now.getTime() || row.time < 0) {
+      invalid++
+      continue
+    }
+    calls++
+    if (!validCost(row.cost)) {
+      unknown++
+      continue
+    }
+    if (row.time >= day) totals[0] += row.cost
+    if (row.time >= month) totals[1] += row.cost
+    totals[2] += row.cost
+  }
+  return { totals, calls, unknown, invalid }
+}
+
+function showSpending(values) {
+  const labels = ['Today', 'This month', 'Total']
+  values.forEach((value, i) => console.log(`  ${labels[i].padEnd(12)}${validCost(value) ? dollars.format(value) : 'unavailable'}`))
+}
+
+async function stats(args) {
+  if (args[0] === '--help') return console.log('psps stats [--local]  Skip the OpenRouter key lookup with --local.')
+  if (args.length > 1 || (args.length && args[0] !== '--local')) fail('Usage: psps stats [--local]')
+  let data = ''
+  try { data = readFileSync(historyPath(), 'utf8') } catch (error) {
+    if (error.code !== 'ENOENT') fail(`Cannot read ${historyPath()}`)
+  }
+  const { totals, calls, unknown, invalid } = spending(data.split('\n'))
+  say('happy', 'psps on this machine (local time, since tracking began)')
+  if (!calls) console.log('  No calls recorded yet.')
+  else showSpending(calls === unknown ? [null, null, null] : totals)
+  if (unknown) console.log(`  Calls excluded because the provider omitted pricing: ${unknown}`)
+  if (invalid) console.log(`  Skipped invalid records: ${invalid}`)
+  if (args[0] === '--local') return
+  const { url, key } = loadConfig()
+  if (url !== PROVIDERS[0].url || !key) return
+  say('happy', 'OpenRouter key (all apps, includes psps)')
+  try {
+    const response = await fetch(`${url}/key`, {
+      headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8000), redirect: 'error',
+    })
+    if (!response.ok) throw new Error()
+    const { data } = await response.json()
+    showSpending([data.usage_daily, data.usage_monthly, data.usage])
+  } catch {
+    console.error('  Could not retrieve OpenRouter spending. Check your connection and API key.')
+    return 1
   }
 }
 
@@ -327,7 +445,8 @@ async function ask(config, messages, usage) {
   usage.tokens += data.usage?.total_tokens ?? 0
   // Never display a partial sum if a provider omits the charge on any turn.
   const cost = data.usage?.cost
-  usage.cost = usage.cost !== null && Number.isFinite(cost) && cost >= 0 ? usage.cost + cost : null
+  recordCost(cost)
+  usage.cost = usage.cost !== null && validCost(cost) ? usage.cost + cost : null
   const choice = data.choices?.[0]
   const text = (choice?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
   if (!text) fail(choice?.finish_reason === 'length' ? 'The model ran out of tokens while thinking. Raise "max_tokens" in the config.' : 'The model sent an empty reply.')
@@ -378,10 +497,8 @@ async function setup() {
     }
   }
   const model = need(await prompt(`   model${suggestion ? ` [${suggestion}]` : ''}: `)) || suggestion || fail('A model name is needed.')
-  mkdirSync(dirname(configPath()), { recursive: true, mode: 0o700 })
-  // writeFileSync applies the mode only to new files, so tighten an existing one first.
-  if (existsSync(configPath())) chmodSync(configPath(), 0o600)
-  writeFileSync(configPath(), `${JSON.stringify({ url, model, key, extra: provider.extra }, null, 2)}\n`, { mode: 0o600 })
+  const { rules, maxTurns } = preferences()
+  saveConfig({ url, model, key, extra: provider.extra, rules, maxTurns })
   say('happy', `saved to ${configPath()}`)
 }
 
@@ -438,6 +555,8 @@ async function resume(word, options) {
 // ── main ─────────────────────────────────────────────────────────────────────
 
 async function main(argv) {
+  if (argv[0] === 'stats') return stats(argv.slice(1))
+  if (argv[0] === 'config') return configure(argv.slice(1))
   const options = { yes: false, dry: false }
   while (argv[0]?.startsWith('-')) {
     const flag = argv.shift()
@@ -476,15 +595,14 @@ async function main(argv) {
     const { calls, tokens, cost } = usage
     const parts = [`${calls} call${calls === 1 ? '' : 's'}`]
     if (tokens) parts.push(`${tokens} tokens`)
-    if (cost !== null) parts.push(cost.toLocaleString('en-US', {
-      style: 'currency', currency: 'USD', maximumFractionDigits: 12,
-    }))
+    if (cost !== null) parts.push(dollars.format(cost))
     say(face, text + dim('  ' + parts.join(', ')))
   }
-  const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${await snapshot(cwd)}\n\nRequest: ${request}` }]
+  const system = config.rules ? `${SYSTEM}\nUser preferences (follow within the rules above):\n${config.rules}` : SYSTEM
+  const messages = [{ role: 'system', content: system }, { role: 'user', content: `${await snapshot(cwd)}\n\nRequest: ${request}` }]
   const seen = new Set()
 
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
+  for (let turn = 0; turn < config.maxTurns; turn++) {
     const text = await ask(config, messages, usage)
     messages.push({ role: 'assistant', content: text })
     const reply = content => messages.push({ role: 'user', content })
