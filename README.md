@@ -1,0 +1,85 @@
+<p align="center">
+  <img src="assets/psps.svg" width="640" alt="psps: a loaf-shaped cat whose tail is a git branch">
+</p>
+
+<p align="center"><b>Call git like you call a cat.</b><br>
+Say what you want, look at the plan, press Enter.</p>
+
+```console
+$ psps cherry pick the login fix from the auth branch
+=o.o=  git log --all --oneline -i --grep=login -10
+=^.^=  Applies "fix: login redirect loop" from origin/feature/auth onto main.
+   git cherry-pick 8eb807d
+=^.^=  pounce? [Y/n, or say what to change]
+```
+
+One file, no dependencies. Works with OpenRouter, Ollama, LM Studio and anything else that speaks the OpenAI chat API.
+
+## Install
+
+You need Git and Node.js 20 or newer.
+
+```sh
+git clone https://github.com/marjansimic/psps.git
+cd psps
+npm install -g .
+psps --setup
+```
+
+Setup asks which model to use. With `OPENROUTER_API_KEY` set and no other configuration, you can skip setup. The default model is `anthropic/claude-haiku-5.5`.
+
+## Things to say
+
+```sh
+psps pull the latest release
+psps commit my changes
+psps undo my last commit but keep the changes
+psps which branch touched the parser last
+psps squash my last 3 commits
+psps -n rebase onto main     # only show the plan
+psps -y switch to dev        # do not ask
+psps                         # ask me, so quotes and ? need no escaping
+```
+
+At the confirmation prompt you can also type a correction, such as `use the v1 branch instead`.
+
+If there is a conflict, fix the files and run `psps continue`, or `psps abort`. Neither uses the model.
+
+If you use **zsh**, this alias keeps it from expanding `?` and `*` in your requests.
+
+```sh
+alias psps='noglob psps'
+```
+
+## Before you press Enter
+
+psps passes arguments directly to Git without a shell. It runs lookups like `git log` and `git diff` automatically. It can also fetch from configured remotes, which can update tags and remote-tracking branches even during a dry run.
+
+For other commands, psps shows the plan and waits for confirmation unless you pass `-y`. Commands it flags as risky, including hard resets and force pushes, still need a typed `yes`. Read the commands before approving them. The model can get things wrong.
+
+## What goes to the model
+
+The first request includes your prompt, branch, tag and remote names, changed file names, and the last five commit subjects. The model can ask for more context, including diffs. Each lookup result is limited to 4,000 characters. If a command fails, psps can send its output back to the model to try again.
+
+psps strips credentials from common remote URL formats. File contents and commit messages can still contain secrets. Use a local model if your code needs to stay on your machine.
+
+## Configuration
+
+`psps --setup` saves your settings in `~/.config/psps/config.json` or under `$XDG_CONFIG_HOME/psps` if set. Here’s an example for Ollama.
+
+```json
+{
+  "url": "http://localhost:11434/v1",
+  "model": "your-model",
+  "extra": { "temperature": 0 }
+}
+```
+
+`extra` is added to every request as is. `key` holds an API key if you need one.
+`PSPS_URL`, `PSPS_MODEL` and `PSPS_KEY` override the file.
+
+## Contributing
+
+`npm test` runs everything against throwaway repositories and a fake model, so it needs no key. Please keep the CLI in one file with no dependencies.
+
+[MIT](LICENSE)

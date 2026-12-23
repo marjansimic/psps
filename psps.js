@@ -35,7 +35,7 @@ const HELP = `=^.^=  psps ${VERSION}: call git like you call a cat
   psps                       ask me interactively (no shell quoting)
   psps continue | abort      after a conflict, without using the model
 
-  -n, --dry-run    show the plan, change nothing
+  -n, --dry-run    show the plan only (lookups can still fetch)
   -y, --yes        skip the question (risky commands still ask)
       --setup      choose a model: OpenRouter, Ollama, LM Studio, ...
   -h, --help       -v, --version
@@ -509,7 +509,7 @@ async function main(argv) {
     if (message) say('happy', message)
     const readsOnly = next.run.every(args => isLookup(args, remotes))
     const decision = readsOnly && !options.dry ? true : await decide(next.run, remotes, options)
-    if (decision === false) return done('happy', options.dry ? 'just looking, nothing ran.' : 'ok, nothing ran.'), 0
+    if (decision === false) return done('happy', options.dry ? 'just looking, skipped the plan.' : 'ok, nothing ran.'), 0
     if (typeof decision === 'string') {
       reply(`Nothing ran. The user says: ${decision}`)
       continue

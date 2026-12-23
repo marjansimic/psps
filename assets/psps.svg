@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" role="img" aria-label="psps: a loaf-shaped cat whose tail is a git branch">
+  <defs>
+    <path id="heart" d="M0 9C-15-1-11-13-4-12-1.500-11.500 0-9 0-7 0-9 1.500-11.500 4-12 11-13 15-1 0 9z"/>
+  </defs>
+  <rect width="880" height="330" rx="44" fill="#FFD028"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- tail: main, plus a branch that comes home -->
+    <path d="M438 250c34 0 30 40 64 40h104c34 0 30-40 64-40" stroke="#FF1F75" stroke-width="15"/>
+    <path d="M240 250h532c56 0 62-60 20-66" stroke="#2A0A6B" stroke-width="20"/>
+    <!-- p s p s -->
+    <g stroke="#2A0A6B" stroke-width="24">
+      <path id="p" d="M378 82v100M378 114a33 33 0 1 1 0 .1"/>
+      <path id="s" d="M531 92c-9-15-51-17-51 7 0 23 54 11 54 35 0 23-45 22-56 4"/>
+      <use href="#p" x="196"/>
+      <use href="#s" x="196"/>
+    </g>
+  </g>
+  <!-- commits -->
+  <g fill="#FFF" stroke-width="9">
+    <g stroke="#2A0A6B"><circle cx="370" cy="250" r="15"/><circle cx="438" cy="250" r="15"/><circle cx="670" cy="250" r="15"/><circle cx="738" cy="250" r="15"/></g>
+    <g stroke="#FF1F75"><circle cx="521" cy="290" r="13"/><circle cx="587" cy="290" r="13"/></g>
+  </g>
+  <!-- hearts -->
+  <g fill="#FF1F75">
+    <use href="#heart" transform="translate(776 128) rotate(-12) scale(1.150)"/>
+    <use href="#heart" transform="translate(806 98) rotate(10) scale(1.450)"/>
+    <use href="#heart" transform="translate(832 54) rotate(-8) scale(1.800)"/>
+  </g>
+  <!-- cat -->
+  <g fill="#2A0A6B" stroke="#2A0A6B" stroke-width="14" stroke-linejoin="round">
+    <path d="M72 253c-8-62 26-94 92-94s112 34 112 72c0 16-10 22-26 22z"/>
+    <path d="M88 104l4-52 42 28M208 104l-4-52-42 28"/>
+    <ellipse cx="148" cy="134" rx="70" ry="56"/>
+  </g>
+  <path d="M100 82l2-16 14 9zM196 82l-2-16-14 9z" fill="#FF1F75"/>
+  <g fill="none" stroke="#FFD028" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M108 134l11-13 11 13M166 134l11-13 11 13"/>
+    <path d="M136 154q6 8 12 0q6 8 12 0" stroke-width="5"/>
+    <path d="M76 143h18M78 156h16M202 143h18M202 156h16" stroke-width="5"/>
+  </g>
+  <path d="M142 145h12l-6 7z" fill="#FF1F75" stroke="#FF1F75" stroke-width="3" stroke-linejoin="round"/>
+</svg>
