@@ -9,15 +9,13 @@ Say what you want, look at the plan, press Enter.</p>
   <a href="https://github.com/marjansimic/psps/actions/workflows/test.yml"><img src="https://github.com/marjansimic/psps/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests on main"></a>
 </p>
 
-```console
-$ psps cherry pick the login fix from the auth branch
-=o.o=  git log --all --oneline -i --grep=login -10
-=^.^=  Applies "fix: login redirect loop" from origin/feature/auth onto main.
-       git cherry-pick 8eb807d
-=^.^=  pounce? [Y/n, or say what to change]
-```
-
 One file, no dependencies. Works with OpenRouter, Ollama, LM Studio and anything else that speaks the OpenAI chat API.
+
+<p align="center">
+  <img src="assets/psps-terminal.png" width="720" alt="psps previews a cherry-pick, then shows a 53-week Git activity graph and spending by day, month and all time.">
+  <br>
+  <em>Example session with simulated Git activity and spending.</em>
+</p>
 
 ## Install
 
@@ -58,6 +56,14 @@ psps squash my last 3 commits
 psps -n rebase onto main     # only show the plan
 psps -y switch to dev        # do not ask
 psps                         # ask me, so quotes and ? need no escaping
+```
+
+```console
+$ psps cherry pick the login fix from the auth branch
+=o.o=  git log --all --oneline -i --grep=login -10
+=^.^=  Applies "fix: login redirect loop" from origin/feature/auth onto main.
+       git cherry-pick 8eb807d
+=^.^=  pounce? [Y/n, or say what to change]
 ```
 
 At the confirmation prompt you can also type a correction, such as `use the v1 branch instead`.
