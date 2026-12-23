@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/psps.svg" width="640" alt="psps: a loaf-shaped cat whose tail is a git branch">
+  <img src="https://raw.githubusercontent.com/marjansimic/psps/main/assets/psps.svg" width="640" alt="psps: a loaf-shaped cat whose tail is a git branch">
 </p>
 
 <p align="center"><b>Call git like you call a cat.</b><br>
@@ -12,30 +12,30 @@ Say what you want, look at the plan, press Enter.</p>
 One file, no dependencies. Works with OpenRouter, Ollama, LM Studio and anything else that speaks the OpenAI chat API.
 
 <p align="center">
-  <img src="assets/psps-terminal.png" width="720" alt="psps previews a cherry-pick, then shows a 53-week Git activity graph and spending by day, month and all time.">
+  <img src="https://raw.githubusercontent.com/marjansimic/psps/main/assets/psps-terminal.png" width="720" alt="psps previews a cherry-pick, then shows a 53-week Git activity graph and spending by day, month and all time.">
   <br>
   <em>Example session with simulated Git activity and spending.</em>
 </p>
 
 ## Install
 
-### Homebrew
+You need Git and Node.js 20 or newer. Homebrew installs Node.js for you.
 
-The [tap](https://github.com/marjansimic/homebrew-tap) and this repo are private. Use a GitHub account with HTTPS Git access to both. Homebrew installs Node.js for you.
+### npm
+
+```sh
+npm install -g psps
+psps --setup
+```
+
+You can also install directly from GitHub with `npm install -g git+https://github.com/marjansimic/psps.git`.
+
+### Homebrew
 
 ```sh
 brew tap marjansimic/tap
 brew trust --formula marjansimic/tap/psps
 brew install marjansimic/tap/psps
-psps --setup
-```
-
-### npm
-
-You need Git and Node.js 20 or newer.
-
-```sh
-npm install -g git+https://github.com/marjansimic/psps.git
 psps --setup
 ```
 
@@ -78,7 +78,9 @@ alias psps='noglob psps'
 
 ## Before you press Enter
 
-psps passes arguments directly to Git without a shell. It runs lookups like `git log` and `git diff` automatically. It can also fetch from configured remotes, which can update tags and remote-tracking branches even during a dry run.
+psps passes arguments directly to Git without a shell. It runs lookups such as `git log` and `git diff` automatically when their options match a built-in list. It can also fetch from configured remotes, which can update tags and remote-tracking branches even during a dry run.
+
+Use psps in repositories you trust. Git can run hooks, filters and other programs configured on your machine.
 
 For other commands, psps shows the plan and waits for confirmation unless you pass `-y`. Commands it flags as risky, including hard resets and force pushes, still need a typed `yes`. Read the commands before approving them. The model can get things wrong.
 
@@ -167,4 +169,4 @@ Keep secrets out of the file. Approved text goes to your model. Use a regular fi
 
 `npm test` runs everything against throwaway repositories and a fake model, so it needs no key. Please keep the CLI in one file with no dependencies.
 
-[MIT](LICENSE)
+[MIT](https://github.com/marjansimic/psps/blob/main/LICENSE)

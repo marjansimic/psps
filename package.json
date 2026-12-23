@@ -1,9 +1,9 @@
 {
   "name": "psps",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Call git like you call a cat. A tiny natural language git CLI for OpenRouter, Ollama and any OpenAI-compatible model.",
   "author": "Marjan Simić (https://github.com/marjansimic)",
-  "repository": "github:marjansimic/psps",
+  "repository": { "type": "git", "url": "git+https://github.com/marjansimic/psps.git" },
   "homepage": "https://github.com/marjansimic/psps#readme",
   "bugs": "https://github.com/marjansimic/psps/issues",
   "keywords": ["git", "cli", "llm", "ai", "natural-language", "openrouter", "ollama", "cat"],
