@@ -24,11 +24,9 @@ You need Git and Node.js 20 or newer. Homebrew installs Node.js for you.
 ### npm
 
 ```sh
-npm install -g psps
+npm install -g git+https://github.com/marjansimic/psps.git
 psps --setup
 ```
-
-You can also install directly from GitHub with `npm install -g git+https://github.com/marjansimic/psps.git`.
 
 ### Homebrew
 
