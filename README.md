@@ -82,6 +82,20 @@ The first request includes your prompt, branch, tag and remote names, changed fi
 
 psps strips credentials from common remote URL formats. File contents and commit messages can still contain secrets. Use a local model if your code needs to stay on your machine.
 
+## Git activity
+
+```sh
+psps stats                      # your commits in this project and spending
+psps stats --all                # everyone in this project
+psps stats --author marjansimic # GitHub noreply username
+psps stats --author "Jane Doe"  # exact author name or email
+psps stats --all --local        # offline
+```
+
+Inside a Git worktree, each square represents one local day of commits. The graph shows up to 53 weeks, with Monday at the top. It uses author dates across HEAD, local branches and remote-tracking branches, counting each commit once. It never fetches.
+
+The default filter uses the repo's configured Git email. If none is set, the graph includes everyone. Author filters apply only to the graph. Spending stays separate. Outside a worktree you get just the spending summary.
+
 ## Spending
 
 ```sh

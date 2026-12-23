@@ -4,12 +4,12 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, closeSync, constants, existsSync, fstatSync, openSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 
-const VERSION = '0.3.0'
+const VERSION = '0.4.0'
 const MAX_TURNS = 8
 const MAX_LOOKUP_CHARS = 4000
 
@@ -34,7 +34,7 @@ const HELP = `=^.^=  psps ${VERSION}: call git like you call a cat
   psps pull the latest release
   psps undo my last commit but keep the changes
   psps                       ask me interactively (no shell quoting)
-  psps stats [--local]       spending today, this month and in total
+  psps stats                 Git activity and spending (see stats --help)
   psps config                show preferences and how to change them
   psps config add rules "Use short commit subjects"
   psps continue | abort      after a conflict, without using the model
@@ -448,9 +448,87 @@ function showSpending(values) {
   values.forEach((value, i) => console.log(`  ${labels[i].padEnd(12)}${validCost(value) ? dollars.format(value) : 'unavailable'}`))
 }
 
+// Use calendar days so a change in daylight saving time never moves a square.
+function localDay(date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000
+}
+
+export function calendar(dates, now = new Date(), width = 80) {
+  const weeks = Math.min(53, Math.max(4, width - 7))
+  const today = localDay(now)
+  const start = today - (now.getDay() + 6) % 7 - (weeks - 1) * 7
+  const days = new Array(today - start + 1).fill(0)
+  let count = 0
+  for (const date of dates) {
+    const index = localDay(date) - start
+    if (index >= 0 && index < days.length) {
+      days[index]++
+      count++
+    }
+  }
+  const colors = [240, 22, 28, 35, 83].map(n => paint(`38;5;${n}`))
+  const square = n => {
+    const level = n === 0 ? 0 : n < 3 ? 1 : n < 5 ? 2 : n < 10 ? 3 : 4
+    return colors[level]('·░▒▓█'[level])
+  }
+  let months = ''
+  const rows = ['Mon', '   ', 'Wed', '   ', 'Fri', '   ', 'Sun'].map(label => '  ' + label + ' ')
+  for (let week = 0; week < weeks; week++) {
+    const monday = new Date((start + week * 7) * 86400000)
+    if (monday.getUTCDate() <= 7 && week + 3 <= weeks) {
+      months = months.padEnd(week) + monday.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })
+    }
+    for (let i = 0; i < 7; i++) {
+      const n = days[week * 7 + i]
+      if (n !== undefined) rows[i] += square(n)
+    }
+  }
+  const legend = '      ' + [0, 1, 3, 5, 10].map((n, i) => square(n) + ' ' + ['0', '1–2', '3–4', '5–9', '10+'][i]).join('  ')
+  return { count, weeks, graph: ['      ' + months, ...rows, legend].join('\n') }
+}
+
+async function activity(author) {
+  const root = await git('rev-parse', '--show-toplevel')
+  if (!root.ok || !root.out) return
+  const email = (await git('config', '--get', 'user.email')).out
+  const filter = (author ?? email).toLowerCase()
+  const scope = !filter ? 'everyone' : author ?? 'you'
+  const refs = ['--branches', '--remotes']
+  if ((await git('rev-parse', '--verify', 'HEAD')).ok) refs.push('HEAD')
+  const history = await git('log', '--no-show-signature', '--no-notes', '--no-decorate', '--no-patch', '--format=%at%x09%aN%x09%aE', ...refs, '--')
+  if (!history.ok) return console.error('Could not read Git activity.')
+  const dates = []
+  for (const line of lines(history.out)) {
+    const [seconds, name, address] = line.split('\t')
+    const mail = address?.toLowerCase() || ''
+    const login = mail.match(/^(?:\d+\+)?([^@]+)@users\.noreply\.github\.com$/)?.[1]
+    if (filter && mail !== filter && !(author && (name?.toLowerCase() === filter || login === filter))) continue
+    dates.push(new Date(Number(seconds) * 1000))
+  }
+  const { graph, count, weeks } = calendar(dates, new Date(), process.stdout.columns)
+  say('happy', clean(`${basename(root.out)} · ${scope} · ${count} commit${count === 1 ? '' : 's'} in ${weeks} weeks`))
+  console.log(graph)
+}
+
+const STATS_HELP = `psps stats [--local] [--all | --author <name, email or GitHub login>]
+  Git activity defaults to your configured email in this repo.
+  --all       include every author
+  --author    match a name, email or GitHub noreply username
+  --local     skip the OpenRouter key lookup
+  Author filters apply to Git activity only.`
+
 async function stats(args) {
-  if (args[0] === '--help') return console.log('psps stats [--local]  Skip the OpenRouter key lookup with --local.')
-  if (args.length > 1 || (args.length && args[0] !== '--local')) fail('Usage: psps stats [--local]')
+  let author, local = false
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (arg === '--help' || arg === '-h') return console.log(STATS_HELP)
+    if (arg === '--local') local = true
+    else if (arg === '--all' && author === undefined) author = ''
+    else if (arg === '--author' && author === undefined && args[i + 1]?.trim() && !args[i + 1].startsWith('--')) {
+      author = args[++i].trim()
+    } else fail(STATS_HELP)
+  }
+  await activity(author)
   let data = ''
   try { data = readFileSync(historyPath(), 'utf8') } catch (error) {
     if (error.code !== 'ENOENT') fail(`Cannot read ${historyPath()}`)
@@ -461,7 +539,7 @@ async function stats(args) {
   else showSpending(calls === unknown ? [null, null, null] : totals)
   if (unknown) console.log(`  Calls excluded because the provider omitted pricing: ${unknown}`)
   if (invalid) console.log(`  Skipped invalid records: ${invalid}`)
-  if (args[0] === '--local') return
+  if (local) return
   const { url, key } = loadConfig()
   if (url !== PROVIDERS[0].url || !key) return
   say('happy', 'OpenRouter key (all apps, includes psps)')

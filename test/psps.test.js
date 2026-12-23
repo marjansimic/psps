@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { isLookup, parse, risk, show, spending, split } from '../psps.js'
+import { calendar, isLookup, parse, risk, show, spending, split } from '../psps.js'
 
 const CLI = fileURLToPath(new URL('../psps.js', import.meta.url))
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'psps-')))
@@ -423,4 +423,41 @@ test('ignores .psps outside Git, symlinks, oversized files and terminal control 
   }
   writeFileSync(file, '  \n')
   assert.doesNotMatch(await inspect(r.dir), /pending approval|Ignoring \.psps/)
+})
+
+test('calendar aligns local days across year boundaries and omits future days', () => {
+  const now = new Date(2026, 0, 1, 12)
+  const { count, weeks, graph } = calendar([
+    new Date(2025, 11, 29), new Date(2025, 11, 31, 23, 59), now, now,
+    new Date(2026, 0, 2), new Date(2024, 0, 1),
+  ], now, 11)
+  assert.equal(weeks, 4)
+  assert.equal(count, 4)
+  const rows = graph.split('\n').map(line => line.replace(/\x1b\[[0-9;]*m/g, '').slice(6))
+  assert.deepEqual(rows.slice(1, 8), ['···░', '····', '···░', '···░', '···', '···', '···'])
+})
+
+test('stats filters commits by project, Git identity, email, name and GitHub login', async () => {
+  const r = repo()
+  const run = async (...flags) => {
+    const { output, code, requests } = await psps(r.dir, ['stats', '--local', ...flags])
+    assert.equal(code, 0, output)
+    assert.equal(requests.length, 0)
+    return output
+  }
+  assert.match(await run(), /everyone · 0 commits/)
+  r.git('config', 'user.email', 'cat@example.com')
+  r.commit('file', 'one', 'start')
+  r.git('branch', 'alias')
+  r.git('switch', '-qc', 'feature')
+  r.git('commit', '--allow-empty', '--author=Other Cat <22+kitten@users.noreply.github.com>', '-m', 'another')
+  r.git('switch', '-q', 'main')
+  repo().commit('file', 'unrelated', 'different project')
+  assert.match(await run(), /you · 1 commit in/)
+  assert.match(await run('--all'), /everyone · 2 commits/)
+  for (const author of ['Other Cat', 'kitten', 'CAT@example.com']) {
+    assert.match(await run('--author', author), /1 commit in/)
+  }
+  assert.match(await run('--author', 'Cat.*'), /0 commits/)
+  assert.equal((await psps(r.dir, ['stats', '--all', '--author', 'cat'])).code, 1)
 })
