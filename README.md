@@ -3,7 +3,8 @@
 </p>
 
 <p align="center"><b>Call git like you call a cat.</b><br>
-Say what you want, look at the plan, press Enter.</p>
+Say what you want, look at the plan, press Enter.<br>
+  <a href="https://psps-cli.pages.dev/">Try the interactive demo</a></p>
 
 <p align="center">
   <a href="https://github.com/marjansimic/psps/actions/workflows/test.yml"><img src="https://github.com/marjansimic/psps/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests on main"></a>
