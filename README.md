@@ -21,14 +21,27 @@ One file, no dependencies. Works with OpenRouter, Ollama, LM Studio and anything
 
 ## Install
 
+### Homebrew
+
+The [tap](https://github.com/marjansimic/homebrew-tap) and this repo are private. Use a GitHub account with HTTPS Git access to both. Homebrew installs Node.js for you.
+
+```sh
+brew tap marjansimic/tap
+brew trust --formula marjansimic/tap/psps
+brew install marjansimic/tap/psps
+psps --setup
+```
+
+### npm
+
 You need Git and Node.js 20 or newer.
 
 ```sh
-git clone https://github.com/marjansimic/psps.git
-cd psps
-npm install -g .
+npm install -g git+https://github.com/marjansimic/psps.git
 psps --setup
 ```
+
+### Setup
 
 Setup asks which model to use. With `OPENROUTER_API_KEY` set and no other configuration, you can skip setup. The default model is `anthropic/claude-haiku-5.5`.
 
